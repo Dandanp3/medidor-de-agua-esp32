@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nível de Água — ESP32</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --serie: #2a78d6;
+    --serie-fill: rgba(42,120,214,0.12);
+    --agua: #2a78d6;
+    --good: #0ca30c;
+    --good-text: #006300;
+    --warning: #fab219;
+    --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --ink: #f0efec;
+      --ink-2: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --border: rgba(255,255,255,0.10);
+      --serie: #3987e5;
+      --serie-fill: rgba(57,135,229,0.18);
+      --agua: #3987e5;
+      --good-text: #0ca30c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  .sub { color: var(--ink-2); font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--ink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.online .dot { background: var(--good); }
+  .pill.offline .dot { background: var(--critical); }
+
+  .alerta { display: none; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px;
+    background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border: 1px solid var(--critical); font-weight: 600; }
+  .alerta.ativo { display: flex; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .card h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 10px; }
+
+  .topo { display: grid; grid-template-columns: 300px 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .topo { grid-template-columns: 1fr; } }
+
+  .hero { display: flex; gap: 18px; align-items: stretch; }
+  .tanque { position: relative; width: 84px; min-height: 180px; border: 2px solid var(--axis); border-top: none; border-radius: 0 0 10px 10px; overflow: hidden; }
+  .tanque .agua { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--agua); opacity: .85; transition: height .5s ease; }
+  .tanque .linha-alerta { position: absolute; left: -2px; right: -2px; border-top: 2px dashed var(--critical); }
+  .hero-num { display: flex; flex-direction: column; justify-content: center; }
+  .big { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 18px; font-weight: 500; color: var(--ink-2); margin-left: 4px; }
+  .hero-num .rotulo { color: var(--ink-2); margin-bottom: 6px; }
+  .hero-num .pct { margin-top: 8px; color: var(--ink-2); }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .rotulo { color: var(--ink-2); font-size: 13px; }
+  .tile .valor { font-size: 24px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .det { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  .grafico-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { background: none; border: none; color: var(--ink-2); padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.ativo { background: var(--ink); color: var(--surface); }
+  .chart-box { position: relative; height: 320px; }
+  .chart-box svg { width: 100%; height: 100%; display: block; }
+  .tooltip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; white-space: nowrap; }
+  .tooltip b { font-size: 14px; }
+  .vazio { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+
+  .baixo { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 820px) { .baixo { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; }
+  .tabela-scroll { max-height: 300px; overflow: auto; }
+
+  form label { display: block; margin-bottom: 12px; color: var(--ink-2); font-size: 13px; }
+  form input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--axis); background: var(--page); color: var(--ink); font: inherit; }
+  .botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--page); color: var(--ink); cursor: pointer; font: inherit; text-decoration: none; font-size: 13px; }
+  .btn.primario { background: var(--ink); color: var(--surface); }
+  .btn.perigo { color: var(--critical); }
+  .msg { font-size: 12px; color: var(--good-text); margin-top: 8px; min-height: 16px; }
+  .ajuda { color: var(--muted); font-size: 12px; margin-top: 14px; }
+  code { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Medidor de nível de água</h1>
+      <div class="sub">ESP32 + HC-SR04 via MQTT · <span id="atualizado">aguardando leituras…</span></div>
+    </div>
+    <span class="pill" id="statusSensor"><span class="dot"></span><span id="statusTxt">Sensor: —</span></span>
+  </header>
+
+  <div class="alerta" id="alerta" role="alert">⚠ <span id="alertaTxt">Nível de alerta atingido</span></div>
+
+  <section class="topo">
+    <div class="card">
+      <h2>Altura da água</h2>
+      <div class="hero">
+        <div class="tanque" aria-hidden="true">
+          <div class="agua" id="tanqueAgua"></div>
+          <div class="linha-alerta" id="tanqueAlerta"></div>
+        </div>
+        <div class="hero-num">
+          <div class="big" id="altura">—<small>cm</small></div>
+          <div class="pct" id="percentual">— % do recipiente</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile"><div class="rotulo">Distância sensor → água</div><div class="valor" id="distancia">—</div><div class="det">leitura do HC-SR04</div></div>
+      <div class="tile"><div class="rotulo">Tendência</div><div class="valor" id="tendencia">—</div><div class="det">últimos 30 s</div></div>
+      <div class="tile"><div class="rotulo">Velocidade</div><div class="valor" id="taxa">—</div><div class="det">cm por minuto</div></div>
+      <div class="tile"><div class="rotulo">Tempo subindo</div><div class="valor" id="tempoSubindo">—</div><div class="det" id="subindoDesde">&nbsp;</div></div>
+      <div class="tile"><div class="rotulo">Previsão p/ nível de alerta</div><div class="valor" id="previsao">—</div><div class="det" id="previsaoDet">&nbsp;</div></div>
+      <div class="tile"><div class="rotulo">Última subida</div><div class="valor" id="ultimaSubida">—</div><div class="det" id="ultimaSubidaDet">&nbsp;</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="grafico-head">
+      <h2 style="margin:0">Altura da água ao longo do tempo (cm)</h2>
+      <div class="seg" id="janela">
+        <button data-min="1">1 min</button>
+        <button data-min="5" class="ativo">5 min</button>
+        <button data-min="15">15 min</button>
+        <button data-min="60">1 h</button>
+      </div>
+    </div>
+    <div class="chart-box" id="chartBox">
+      <svg id="chart"></svg>
+      <div class="tooltip" id="tooltip"></div>
+      <div class="vazio" id="vazio">Sem leituras nesse período</div>
+    </div>
+  </section>
+
+  <section class="baixo">
+    <div class="card">
+      <h2>Últimas leituras</h2>
+      <div class="tabela-scroll">
+        <table>
+          <thead><tr><th>Horário</th><th>Distância (cm)</th><th>Altura (cm)</th><th>Velocidade (cm/min)</th><th>Tendência</th></tr></thead>
+          <tbody id="tabela"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Calibração</h2>
+      <form id="formConfig">
+        <label>Distância do sensor até o fundo (cm)
+          <input type="number" step="0.1" min="1" name="alturaSensorFundo" required>
+        </label>
+        <label>Nível de alerta — altura da água (cm)
+          <input type="number" step="0.1" min="1" name="nivelAlerta" required>
+        </label>
+        <div class="botoes">
+          <button class="btn primario" type="submit">Salvar</button>
+          <a class="btn" href="/api/exportar.csv">Baixar CSV</a>
+          <button class="btn perigo" type="button" id="limpar">Limpar histórico</button>
+        </div>
+        <div class="msg" id="msgConfig"></div>
+      </form>
+      <p class="ajuda">Dica: com o recipiente vazio, a “distância sensor → água” mostrada é a distância até o fundo — use esse valor aqui.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TENDENCIA = { subindo: '↑ Subindo', descendo: '↓ Descendo', estavel: '→ Estável' };
+let janelaMin = 5;
+let pontos = [];
+let estado = null;
+let config = { alturaSensorFundo: 100, nivelAlerta: 80 };
+
+// ------------------------------------------------------------ formatação
+const fmt = (v, c = 1) => v == null || Number.isNaN(v) ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: c, maximumFractionDigits: c });
+const hora = (t) => new Date(t).toLocaleTimeString('pt-BR');
+function duracao(s) {
+  if (s == null) return '—';
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}min`;
+  if (m) return `${m}min ${String(ss).padStart(2, '0')}s`;
+  return `${ss}s`;
+}
+
+// ------------------------------------------------------------ cards
+function renderEstado() {
+  if (!estado || estado.altura == null) return;
+  const e = estado;
+  $('altura').innerHTML = `${fmt(e.altura)}<small>cm</small>`;
+  $('percentual').textContent = `${fmt(e.percentual, 0)} % do recipiente`;
+  $('distancia').textContent = `${fmt(e.distancia)} cm`;
+  $('tendencia').textContent = TENDENCIA[e.tendencia] ?? '—';
+  $('taxa').textContent = `${e.taxa > 0 ? '+' : ''}${fmt(e.taxa)}`;
+  $('tempoSubindo').textContent = e.tendencia === 'subindo' ? duracao(e.tempoSubindoS) : 'não está subindo';
+  $('subindoDesde').innerHTML = e.subindoDesde ? `desde ${hora(e.subindoDesde)}` : '&nbsp;';
+
+  if (e.emAlerta) { $('previsao').textContent = 'atingido'; $('previsaoDet').textContent = `alerta em ${fmt(config.nivelAlerta)} cm`; }
+  else if (e.previsaoAlertaS != null) { $('previsao').textContent = duracao(e.previsaoAlertaS); $('previsaoDet').textContent = `para chegar a ${fmt(config.nivelAlerta)} cm`; }
+  else { $('previsao').textContent = '—'; $('previsaoDet').textContent = 'só calcula enquanto sobe'; }
+
+  if (e.ultimaSubida) {
+    const u = e.ultimaSubida;
+    $('ultimaSubida').textContent = duracao(u.duracaoS);
+    $('ultimaSubidaDet').textContent = `${fmt(u.alturaInicial)} → ${fmt(u.alturaFinal)} cm, terminou ${hora(u.fim)}`;
+  }
+
+  const pct = Math.min(100, Math.max(0, e.percentual));
+  $('tanqueAgua').style.height = pct + '%';
+  $('tanqueAlerta').style.bottom = (config.nivelAlerta / config.alturaSensorFundo * 100) + '%';
+  $('alerta').classList.toggle('ativo', !!e.emAlerta);
+  $('alertaTxt').textContent = `Nível de alerta atingido: ${fmt(e.altura)} cm (limite ${fmt(config.nivelAlerta)} cm)`;
+  $('atualizado').textContent = `última leitura ${hora(e.t)}`;
+}
+
+function renderStatus(s) {
+  const el = $('statusSensor');
+  el.classList.toggle('online', s === 'online');
+  el.classList.toggle('offline', s === 'offline');
+  $('statusTxt').textContent = `Sensor: ${s}`;
+}
+
+function renderTabela() {
+  const ult = pontos.slice(-30).reverse();
+  $('tabela').innerHTML = ult.map((p) =>
+    `<tr><td>${hora(p.t)}</td><td>${fmt(p.distancia, 2)}</td><td>${fmt(p.altura, 2)}</td><td>${fmt(p.taxa, 2)}</td><td>${TENDENCIA[p.tendencia] ?? ''}</td></tr>`
+  ).join('');
+}
+
+// ------------------------------------------------------------ gráfico (SVG)
+const NS = 'http://www.w3.org/2000/svg';
+const M = { t: 14, r: 16, b: 28, l: 44 };
+let escala = null;
+
+function niceMax(v) {
+  const passos = [5, 10, 20, 25, 50, 100, 200, 250, 500];
+  for (const p of passos) if (v <= p) return p;
+  return Math.ceil(v / 100) * 100;
+}
+
+function renderGrafico() {
+  const svg = $('chart');
+  const { width: W, height: H } = svg.getBoundingClientRect();
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = '';
+  const agora = Date.now();
+  const x0 = agora - janelaMin * 60000;
+  const vis = pontos.filter((p) => p.t >= x0);
+  $('vazio').style.display = vis.length ? 'none' : 'flex';
+
+  const yMax = niceMax(Math.max(config.alturaSensorFundo, config.nivelAlerta, ...vis.map((p) => p.altura)));
+  const iw = W - M.l - M.r, ih = H - M.t - M.b;
+  const sx = (t) => M.l + ((t - x0) / (agora - x0)) * iw;
+  const sy = (v) => M.t + ih - (v / yMax) * ih;
+  escala = { sx, sy, x0, agora, vis, iw, ih, W, H };
+
+  const el = (tag, attrs, txt) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (txt != null) n.textContent = txt; svg.appendChild(n); return n; };
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+  // grade + eixo y
+  for (let i = 0; i <= 4; i++) {
+    const v = (yMax / 4) * i, y = sy(v);
+    el('line', { x1: M.l, x2: W - M.r, y1: y, y2: y, stroke: i === 0 ? css('--axis') : css('--grid'), 'stroke-width': 1 });
+    el('text', { x: M.l - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: css('--muted') }, fmt(v, 0));
+  }
+  // eixo x (5 marcas)
+  for (let i = 0; i <= 4; i++) {
+    const t = x0 + ((agora - x0) / 4) * i;
+    el('text', { x: sx(t), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle', 'font-size': 11, fill: css('--muted') },
+      new Date(t).toLocaleTimeString('pt-BR', janelaMin > 5 ? { hour: '2-digit', minute: '2-digit' } : undefined));
+  }
+  // linha de alerta
+  const ya = sy(config.nivelAlerta);
+  el('line', { x1: M.l, x2: W - M.r, y1: ya, y2: ya, stroke: css('--critical'), 'stroke-width': 1.5, 'stroke-dasharray': '6 4' });
+  el('text', { x: W - M.r, y: ya - 6, 'text-anchor': 'end', 'font-size': 11, fill: css('--ink-2') }, `alerta ${fmt(config.nivelAlerta, 0)} cm`);
+
+  if (vis.length > 1) {
+    // quebra a linha onde houver buraco de dados (> 5 s sem leitura)
+    let d = '', area = '', seg = [];
+    const segmentos = [];
+    vis.forEach((p, i) => {
+      if (i && p.t - vis[i - 1].t > 5000) { segmentos.push(seg); seg = []; }
+      seg.push(p);
+    });
+    segmentos.push(seg);
+    for (const s of segmentos) {
+      if (!s.length) continue;
+      const pts = s.map((p) => `${sx(p.t).toFixed(1)},${sy(p.altura).toFixed(1)}`);
+      d += 'M' + pts.join('L');
+      area += `M${sx(s[0].t).toFixed(1)},${sy(0)}L${pts.join('L')}L${sx(s[s.length - 1].t).toFixed(1)},${sy(0)}Z`;
+    }
+    el('path', { d: area, fill: css('--serie-fill'), stroke: 'none' });
+    el('path', { d, fill: 'none', stroke: css('--serie'), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    const u = vis[vis.length - 1];
+    el('circle', { cx: sx(u.t), cy: sy(u.altura), r: 4, fill: css('--serie'), stroke: css('--surface'), 'stroke-width': 2 });
+  }
+  // camada de hover
+  el('line', { id: 'cross', x1: 0, x2: 0, y1: M.t, y2: M.t + ih, stroke: css('--axis'), 'stroke-width': 1, visibility: 'hidden' });
+  el('circle', { id: 'crossDot', r: 5, fill: css('--serie'), stroke: css('--surface'), 'stroke-width': 2, visibility: 'hidden' });
+}
+
+function hover(ev) {
+  if (!escala || !escala.vis.length) return;
+  const box = $('chartBox').getBoundingClientRect();
+  const mx = ev.clientX - box.left;
+  const { sx, sy, vis } = escala;
+  let melhor = vis[0], dist = Infinity;
+  for (const p of vis) { const dd = Math.abs(sx(p.t) - mx); if (dd < dist) { dist = dd; melhor = p; } }
+  const x = sx(melhor.t), y = sy(melhor.altura);
+  const cross = $('cross'), dot = $('crossDot');
+  cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+  dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('visibility', 'visible');
+  const tt = $('tooltip');
+  tt.innerHTML = `${hora(melhor.t)}<br><b>${fmt(melhor.altura, 2)} cm</b> de água<br>distância ${fmt(melhor.distancia, 2)} cm<br>${TENDENCIA[melhor.tendencia] ?? ''} (${fmt(melhor.taxa)} cm/min)`;
+  tt.style.display = 'block';
+  const tw = tt.offsetWidth;
+  tt.style.left = (x + 12 + tw > box.width ? x - tw - 12 : x + 12) + 'px';
+  tt.style.top = Math.max(0, y - 40) + 'px';
+}
+function sairHover() {
+  $('tooltip').style.display = 'none';
+  $('cross')?.setAttribute('visibility', 'hidden');
+  $('crossDot')?.setAttribute('visibility', 'hidden');
+}
+$('chartBox').addEventListener('mousemove', hover);
+$('chartBox').addEventListener('mouseleave', sairHover);
+
+// redesenha no máximo 1x por segundo (o sensor manda 2 leituras/s)
+let pendente = false;
+function agendarRender() {
+  if (pendente) return;
+  pendente = true;
+  setTimeout(() => { pendente = false; renderGrafico(); renderTabela(); }, 1000);
+}
+window.addEventListener('resize', renderGrafico);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderGrafico);
+
+// ------------------------------------------------------------ dados
+async function carregarHistorico() {
+  pontos = await (await fetch(`/api/historico?minutos=60`)).json();
+  renderGrafico(); renderTabela();
+}
+
+async function carregarEstado() {
+  const e = await (await fetch('/api/estado')).json();
+  config = e.config;
+  preencherForm();
+  renderStatus(e.sensor);
+  if (e.altura != null) { estado = e; renderEstado(); }
+}
+
+function conectarWs() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.tipo === 'leitura') {
+      estado = msg.estado; config = msg.estado.config;
+      pontos.push(msg.ponto);
+      const limite = Date.now() - 60 * 60000;
+      while (pontos.length && pontos[0].t < limite) pontos.shift();
+      renderEstado(); renderStatus(msg.estado.sensor); agendarRender();
+    } else if (msg.tipo === 'status') {
+      renderStatus(msg.sensor);
+    } else if (msg.tipo === 'config') {
+      config = msg.config; preencherForm(); renderGrafico();
+    } else if (msg.tipo === 'limpo') {
+      pontos = []; estado = null; location.reload();
+    }
+  };
+  ws.onclose = () => { renderStatus('sem conexão com o backend'); setTimeout(conectarWs, 2000); };
+}
+
+// ------------------------------------------------------------ controles
+$('janela').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  janelaMin = Number(b.dataset.min);
+  [...$('janela').children].forEach((x) => x.classList.toggle('ativo', x === b));
+  renderGrafico();
+});
+
+function preencherForm() {
+  const f = $('formConfig');
+  if (document.activeElement?.form === f) return; // não sobrescreve enquanto o usuário digita
+  f.alturaSensorFundo.value = config.alturaSensorFundo;
+  f.nivelAlerta.value = config.nivelAlerta;
+}
+
+$('formConfig').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const r = await fetch('/api/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ alturaSensorFundo: f.alturaSensorFundo.value, nivelAlerta: f.nivelAlerta.value }),
+  });
+  const j = await r.json();
+  $('msgConfig').textContent = r.ok ? 'Salvo! Vale a partir da próxima leitura.' : (j.erro ?? 'Erro ao salvar');
+  if (r.ok) { config = j; renderGrafico(); }
+  setTimeout(() => ($('msgConfig').textContent = ''), 3000);
+});
+
+$('limpar').addEventListener('click', async () => {
+  if (!confirm('Apagar todo o histórico de leituras (inclusive o CSV)?')) return;
+  await fetch('/api/historico', { method: 'DELETE' });
+});
+
+carregarEstado().then(carregarHistorico).then(conectarWs);
+setInterval(renderGrafico, 5000); // mantém o eixo do tempo andando mesmo sem leituras
+</script>
+</body>
+</html>

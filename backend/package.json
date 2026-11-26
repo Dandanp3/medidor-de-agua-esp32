@@ -1,0 +1,17 @@
+{
+  "name": "medidor-nivel-agua",
+  "version": "1.0.0",
+  "description": "Backend + dashboard para o medidor de nivel de agua (ESP32 + HC-SR04 via MQTT)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "simular": "node simulador.js"
+  },
+  "dependencies": {
+    "aedes": "^1.2.0",
+    "express": "^5.3.0",
+    "mqtt": "^5.16.1",
+    "ws": "^8.23.0"
+  },
+  "type": "module"
+}

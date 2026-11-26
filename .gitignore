@@ -1,0 +1,17 @@
+# Dependências do Node (cada um roda "npm install")
+node_modules/
+
+# Dados gerados em tempo de execução
+backend/data/*
+!backend/data/.gitkeep
+
+# Credenciais do Wi-Fi (copie secrets.example.h -> secrets.h)
+firmware/sensor_mqtt/secrets.h
+
+# Lixo de sistema / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.log
+.env
